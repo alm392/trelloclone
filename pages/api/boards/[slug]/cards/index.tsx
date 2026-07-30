@@ -1,26 +1,33 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const { slug } = req.query;
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
       case 'GET': {
-        const columns = await db.collection('cards').find({ boardId: slug }).toArray();
-        res.send(columns);
+        const cards = await sql`SELECT
+          id AS "_id",
+          board_id AS "boardId",
+          column_id AS "columnId",
+          title,
+          type,
+          date_created AS "dateCreated",
+          user_id AS "userId",
+          sequence,
+          description
+          FROM cards WHERE board_id = ${slug}`;
+
+        res.send(cards);
 
         return;
       }
 
       case 'DELETE': {
-        const { slug } = req.query;
-
-        await db.collection('cards').deleteOne({ boardId: slug });
+        await sql`DELETE FROM cards WHERE board_id = ${slug}`;
         res.send({ message: 'All columns deleted' });
 
         return;
@@ -30,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.send({ message: 'DB error' });
         break;
     }
-  } else {
+  } catch (error) {
     res.send({ msg: 'DB connection error', status: 400 });
   }
 }

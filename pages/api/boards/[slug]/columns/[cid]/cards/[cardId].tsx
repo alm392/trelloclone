@@ -1,32 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const { cardId, cid } = req.query;
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
-      // case 'PATCH': {
-      //   const { boardName, columnName, columnId } = req.body;
-
-      //   const data = {
-      //     boardName,
-      //     columnName,
-      //     columnId
-      //   };
-
-      //   const board = await db.collection('cards').updateOne({ _id: cardId }, { $set: data });
-      //   res.send(board);
-
-      //   break;
-      // }
-
       case 'DELETE': {
-        await db.collection('cards').deleteOne({ _id: cardId, columnId: cid });
+        await sql`DELETE FROM cards WHERE id = ${cardId} AND column_id = ${cid}`;
 
         res.send({ messsage: 'Deleted' });
 
@@ -37,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.send({ message: 'Invalid request type' });
         break;
     }
-  } else {
+  } catch (error) {
     res.send({ msg: 'DB connection error', status: 400 });
   }
 }

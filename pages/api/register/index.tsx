@@ -1,70 +1,52 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 import { hash } from 'bcrypt';
 
 const SALTROUNDS = 10;
 
-const isUserExists = async (db, email) => {
-  const user = await db.collection('users').find({ email: email }).toArray();
+const isUserExists = async (email: string): Promise<boolean> => {
+  const rows = await sql`SELECT id FROM users WHERE email = ${email}`;
 
-  if (user.length > 0) {
-    return true;
-  }
-
-  return false;
+  return rows.length > 0;
 };
 
-const createUser = async (body, res) => {
+const hashPassword = (password: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    hash(password, SALTROUNDS, (err, hashed) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve(hashed);
+      }
+    });
+  });
+
+const createUser = async (body, res): Promise<void> => {
   const { email, password, id, fullName } = body;
 
-  const { db, client } = await connectToDatabase();
-
-  if (client.isConnected()) {
-    const isExistingUser = await isUserExists(db, email);
+  try {
+    const isExistingUser = await isUserExists(email);
 
     if (isExistingUser) {
-      const data = {
-        message: 'Email is already registered'
-      };
-
-      res.status(404).send(data);
+      res.status(404).send({ message: 'Email is already registered' });
       return;
     }
 
-    // Create User
-    let user = {};
+    const passwordHash = await hashPassword(password);
 
-    hash(password, SALTROUNDS, async (err, hash) => {
-      // Store hash in your password DB.
-      user = await db.collection('users').insertOne({ _id: id, email, password: hash, fullName });
-    });
+    await sql`INSERT INTO users (id, email, password, full_name)
+      VALUES (${id}, ${email}, ${passwordHash}, ${fullName})`;
 
-    if (user) {
-      const data = {
-        message: 'success'
-      };
-
-      res.status(200).send(data);
-      return;
-    }
-
+    res.status(200).send({ message: 'success' });
+  } catch (error) {
     res.status(404).send({ message: 'failed' });
-
-    return;
-  } else {
-    const data = {
-      message: 'DB error',
-      status: 400
-    };
-
-    res.send(data);
   }
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   if (req.method === 'POST') {
-    createUser(req.body, res);
+    await createUser(req.body, res);
 
     return;
   } else {

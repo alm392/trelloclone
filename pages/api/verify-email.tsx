@@ -1,39 +1,38 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const { email } = req.query;
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
+  switch (requestType) {
+    case 'GET': {
+      try {
+        const rows = await sql`SELECT id FROM users WHERE email = ${email}`;
 
-    switch (requestType) {
-      case 'GET': {
-        const user = await db.collection('users').findOne({ email });
-        if (user) {
+        if (rows.length > 0) {
           res.send({ status: 200, message: 'Found' });
         } else {
           res.send({ status: 404, message: 'Not found' });
         }
-
-        break;
+      } catch (error) {
+        res.send({ msg: 'DB connection error', status: 400 });
       }
 
-      case 'PATCH': {
-        break;
-      }
-
-      case 'DELETE': {
-        break;
-      }
-
-      default:
-        res.send({ message: 'DB error' });
-        break;
+      break;
     }
-  } else {
-    res.send({ msg: 'DB connection error', status: 400 });
+
+    case 'PATCH': {
+      break;
+    }
+
+    case 'DELETE': {
+      break;
+    }
+
+    default:
+      res.send({ message: 'DB error' });
+      break;
   }
 }

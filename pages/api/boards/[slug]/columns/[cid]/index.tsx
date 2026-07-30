@@ -1,28 +1,42 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const { cid } = req.query;
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
       case 'PATCH': {
-        const board = await db
-          .collection('columns')
-          .updateOne({ _id: cid }, { $set: { ...req.body } });
+        const currentRows = await sql`SELECT * FROM columns WHERE id = ${cid}`;
+        const current = currentRows[0];
 
-        res.send(board);
+        if (!current) {
+          res.send({ message: 'Invalid request type' });
+          break;
+        }
+
+        const {
+          boardName = current.board_name,
+          columnName = current.column_name,
+          sequence = current.sequence
+        } = req.body;
+
+        await sql`UPDATE columns SET
+          board_name = ${boardName},
+          column_name = ${columnName},
+          sequence = ${sequence}
+          WHERE id = ${cid}`;
+
+        res.send({ message: 'Updated' });
 
         break;
       }
 
       case 'DELETE': {
-        await db.collection('cards').remove({ columnId: cid });
-        await db.collection('columns').deleteOne({ _id: cid });
+        await sql`DELETE FROM cards WHERE column_id = ${cid}`;
+        await sql`DELETE FROM columns WHERE id = ${cid}`;
 
         res.send({ messsage: 'Deleted' });
 
@@ -33,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.send({ message: 'Invalid request type' });
         break;
     }
-  } else {
+  } catch (error) {
     res.send({ msg: 'DB connection error', status: 400 });
   }
 }

@@ -1,11 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 import checkEnvironment from '@/util/check-environment';
 import sgMail from '@sendgrid/mail';
 import shortId from 'shortid';
 import uniqid from 'uniqid';
 
-const sendMail = (email, res, emailData, user) => {
+const sendMail = (email, res, emailData) => {
   const url = checkEnvironment();
   const page = 'signup';
 
@@ -40,11 +40,9 @@ const sendMail = (email, res, emailData, user) => {
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
       case 'POST': {
         const { email, boardId } = req.body;
@@ -58,12 +56,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           boardId
         };
 
-        await db
-          .collection('token')
-          .insertOne({ token, userId: id, status: 'valid', email, boardId });
-        const user = await db.collection('users').findOne({ email });
+        await sql`INSERT INTO tokens (token, user_id, status, email, board_id)
+          VALUES (${token}, ${id}, 'valid', ${email}, ${boardId})`;
 
-        await sendMail(email, res, emailData, user);
+        await sendMail(email, res, emailData);
 
         res.status(200);
 
@@ -74,7 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.send({ message: 'DB error' });
         break;
     }
-  } else {
+  } catch (error) {
     res.send({ msg: 'DB connection error', status: 400 });
   }
 }

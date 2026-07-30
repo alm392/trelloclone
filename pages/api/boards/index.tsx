@@ -1,28 +1,19 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
       case 'POST': {
         const { _id, name, dateCreated, createdBy, backgroundImage } = req.body;
 
-        const data = {
-          _id,
-          name,
-          dateCreated,
-          createdBy,
-          backgroundImage,
-          users: []
-        };
+        await sql`INSERT INTO boards (id, name, date_created, created_by, background_image, users)
+          VALUES (${_id}, ${name}, ${dateCreated}, ${createdBy}, ${backgroundImage}, '{}')`;
 
-        const board = await db.collection('boards').insertOne(data);
-        res.send(board);
+        res.send({ message: 'success', _id });
 
         return;
       }
@@ -30,13 +21,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       case 'GET': {
         const { userid } = req.query;
 
-        const boards = await db
-          .collection('boards')
-          .find({ createdBy: userid })
-          .limit(30)
-          .toArray();
+        const boards = await sql`SELECT
+          id AS "_id",
+          name,
+          date_created AS "dateCreated",
+          created_by AS "createdBy",
+          background_image AS "backgroundImage",
+          users
+          FROM boards WHERE created_by = ${userid} LIMIT 30`;
 
-        const invitedBoards = await db.collection('boards').find({ users: userid }).toArray();
+        const invitedBoards = await sql`SELECT
+          id AS "_id",
+          name,
+          date_created AS "dateCreated",
+          created_by AS "createdBy",
+          background_image AS "backgroundImage",
+          users
+          FROM boards WHERE ${userid} = ANY(users)`;
+
         const updatedBoards = boards.concat(invitedBoards);
 
         res.send(updatedBoards);
@@ -47,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       default:
         break;
     }
-  } else {
+  } catch (error) {
     res.send([]);
   }
 }

@@ -1,43 +1,47 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const { slug } = req.query;
 
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
-
+  try {
     switch (requestType) {
       case 'GET': {
-        const board = await db.collection('boards').findOne({ _id: slug });
-        res.send(board);
+        const rows = await sql`SELECT
+          id AS "_id",
+          name,
+          date_created AS "dateCreated",
+          created_by AS "createdBy",
+          background_image AS "backgroundImage",
+          users
+          FROM boards WHERE id = ${slug}`;
+
+        res.send(rows[0] ?? null);
 
         break;
       }
 
       case 'PATCH': {
-        const { _id, name, dateCreated, createdBy, backgroundImage } = req.body;
+        const { name, dateCreated, createdBy, backgroundImage } = req.body;
 
-        const data = {
-          _id,
-          name,
-          dateCreated,
-          createdBy,
-          backgroundImage
-        };
+        await sql`UPDATE boards SET
+          name = ${name},
+          date_created = ${dateCreated},
+          created_by = ${createdBy},
+          background_image = ${backgroundImage}
+          WHERE id = ${slug}`;
 
-        const board = await db.collection('boards').updateOne({ _id: slug }, { $set: data });
-        res.send(board);
+        res.send({ message: 'Board updated' });
 
         break;
       }
 
       case 'DELETE': {
-        await db.collection('cards').remove({ boardId: slug });
-        await db.collection('columns').remove({ boardId: slug });
-        await db.collection('boards').deleteOne({ _id: slug });
+        await sql`DELETE FROM cards WHERE board_id = ${slug}`;
+        await sql`DELETE FROM columns WHERE board_id = ${slug}`;
+        await sql`DELETE FROM boards WHERE id = ${slug}`;
 
         res.send({ messsage: 'Delete boards with columns and cards' });
 
@@ -48,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         res.send({ message: 'DB error' });
         break;
     }
-  } else {
+  } catch (error) {
     res.send({ msg: 'DB connection error', status: 400 });
   }
 }

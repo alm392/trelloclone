@@ -1,42 +1,38 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectToDatabase } from '@/util/mongodb';
+import { sql } from '@/util/db';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  const { db, client } = await connectToDatabase();
+  const requestType = req.method;
 
-  if (client.isConnected()) {
-    const requestType = req.method;
+  switch (requestType) {
+    case 'PATCH': {
+      const { email, boardId } = req.body;
 
-    switch (requestType) {
-      case 'PATCH': {
-        const { email, boardId } = req.body;
-        const user = await db.collection('users').findOne({ email });
-        const boardData = await db.collection('boards').findOne({ _id: boardId });
+      try {
+        const userRows = await sql`SELECT id FROM users WHERE email = ${email}`;
+        const user = userRows[0];
 
-        const isExistingUser = boardData.users.indexOf(user._id);
+        const boardRows = await sql`SELECT id, users FROM boards WHERE id = ${boardId}`;
+        const boardData = boardRows[0];
+
+        const isExistingUser = boardData.users.indexOf(user.id);
 
         if (isExistingUser > -1) {
           res.status(400).send({ message: 'User is already added to the board' });
         } else {
-          const board = await db
-            .collection('boards')
-            .updateOne({ _id: boardId }, { $push: { users: user?._id } });
+          await sql`UPDATE boards SET users = array_append(users, ${user.id}) WHERE id = ${boardId}`;
 
-          if (board) {
-            res.send({ status: 200, message: 'Invited' });
-          } else {
-            res.send({ status: 404, message: 'Some issues' });
-          }
+          res.send({ status: 200, message: 'Invited' });
         }
-
-        break;
+      } catch (error) {
+        res.send({ msg: 'DB connection error', status: 400 });
       }
 
-      default:
-        res.send({ message: 'DB error' });
-        break;
+      break;
     }
-  } else {
-    res.send({ msg: 'DB connection error', status: 400 });
+
+    default:
+      res.send({ message: 'DB error' });
+      break;
   }
 }
